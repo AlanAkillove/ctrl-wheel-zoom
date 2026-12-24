@@ -6,8 +6,6 @@
 
 *使用 Ctrl + 鼠标滚轮缩放笔记内容*
 
-[![Obsidian Downloads](https://img.shields.io/badge/dynamic/json?logo=obsidian&color=%23483699&label=downloads&query=%24%5B%22ctrl-wheel-zoom%22%5D.downloads&url=https%3A%2F%2Fraw.githubusercontent.com%2Fobsidianmd%2Fobsidian-releases%2Fmaster%2Fcommunity-plugin-stats.json)](https://obsidian.md/plugins?id=ctrl-wheel-zoom)
-[![GitHub release](https://img.shields.io/github/release/AlanAkillove/ctrl-wheel-zoom.svg)](https://github.com/AlanAkillove/ctrl-wheel-zoom/releases)
 [![License](https://img.shields.io/github/license/AlanAkillove/ctrl-wheel-zoom.svg)](LICENSE)
 
 [English](README.md) | [简体中文](#功能特性)
@@ -41,16 +39,18 @@
 
 ## 📦 安装
 
-### 方式一：手动安装
-1. 从 [Releases](https://github.com/AlanAkillove/ctrl-wheel-zoom/releases) 下载 `main.js` 和 `manifest.json`
+### 方式一：手动安装（从源码）
+1. 下载或克隆本仓库
 2. 创建文件夹：`你的库/.obsidian/plugins/ctrl-wheel-zoom/`
-3. 将下载的文件放入该文件夹
+3. 将 `main.js` 和 `manifest.json` 复制到该文件夹
 4. 重启 Obsidian → 设置 → 第三方插件 → 启用 "Ctrl Wheel Zoom"
 
 ### 方式二：BRAT 安装（推荐测试版）
 1. 安装 [BRAT](https://github.com/TfTHacker/obsidian42-brat)
 2. 添加仓库：`AlanAkillove/ctrl-wheel-zoom`
 3. 启用插件
+
+需要 Obsidian 桌面端 1.4.0 或更高版本。
 
 ---
 
@@ -60,10 +60,9 @@
 | 操作 | 结果 |
 |------|------|
 | `Ctrl + 滚轮` | 放大/缩小 |
-| `Ctrl + 0` | 重置为 100% |
-| `Ctrl + =` | 放大 |
-| `Ctrl + -` | 缩小 |
 | 双击编辑区域 | 重置缩放 |
+
+> Obsidian 内置的缩放快捷键（`Ctrl + =`、`Ctrl + -`、`Ctrl + 0`）保持原样。本插件命令默认不绑定快捷键，如需键盘操作，请在 **设置 → 快捷键** 中自行分配。
 
 ### 状态栏
 - **左键点击** - 快速缩放菜单
@@ -105,15 +104,19 @@
 
 ## ⌨️ 快捷键
 
+为避免覆盖 Obsidian 内置缩放快捷键，本插件的命令默认均不绑定快捷键。所有命令都可以在命令面板中找到，并可在 **设置 → 快捷键** 中自行分配：
+
 | 命令 | 默认 |
 |------|------|
-| 重置缩放 | `Ctrl + 0` |
-| 放大 | `Ctrl + =` |
-| 缩小 | `Ctrl + -` |
-| 撤销缩放 | `Ctrl + Shift + Z` |
-| 重做缩放 | `Ctrl + Shift + Y` |
-| 切换锁定 | 可自定义 |
-| 循环预设 | 可自定义 |
+| 重置缩放为100% | 未绑定 |
+| 放大 | 未绑定 |
+| 缩小 | 未绑定 |
+| 撤销缩放 | 未绑定 |
+| 重做缩放 | 未绑定 |
+| 切换缩放锁定 | 未绑定 |
+| 循环预设缩放 | 未绑定 |
+
+预设命令（`预设缩放 75%`、`100%`、`125%`、`150%` 等）同样可在命令面板中使用。
 
 ---
 

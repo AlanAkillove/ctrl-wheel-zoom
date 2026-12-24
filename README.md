@@ -6,8 +6,6 @@
 
 *Zoom your notes with Ctrl + Mouse Wheel*
 
-[![Obsidian Downloads](https://img.shields.io/badge/dynamic/json?logo=obsidian&color=%23483699&label=downloads&query=%24%5B%22ctrl-wheel-zoom%22%5D.downloads&url=https%3A%2F%2Fraw.githubusercontent.com%2Fobsidianmd%2Fobsidian-releases%2Fmaster%2Fcommunity-plugin-stats.json)](https://obsidian.md/plugins?id=ctrl-wheel-zoom)
-[![GitHub release](https://img.shields.io/github/release/AlanAkillove/ctrl-wheel-zoom.svg)](https://github.com/AlanAkillove/ctrl-wheel-zoom/releases)
 [![License](https://img.shields.io/github/license/AlanAkillove/ctrl-wheel-zoom.svg)](LICENSE)
 
 [English](#features) | [简体中文](README_zh.md)
@@ -41,16 +39,18 @@
 
 ## 📦 Installation
 
-### Option 1: Manual Installation
-1. Download `main.js` and `manifest.json` from [Releases](https://github.com/AlanAkillove/ctrl-wheel-zoom/releases)
+### Option 1: Manual Installation (from source)
+1. Download or clone this repository
 2. Create folder: `your-vault/.obsidian/plugins/ctrl-wheel-zoom/`
-3. Move downloaded files into the folder
+3. Copy `main.js` and `manifest.json` into the folder
 4. Restart Obsidian → Settings → Community plugins → Enable "Ctrl Wheel Zoom"
 
 ### Option 2: BRAT (Recommended for Beta)
 1. Install [BRAT](https://github.com/TfTHacker/obsidian42-brat)
 2. Add repository: `AlanAkillove/ctrl-wheel-zoom`
 3. Enable the plugin
+
+Requires Obsidian desktop 1.4.0 or later.
 
 ---
 
@@ -60,10 +60,9 @@
 | Action | Result |
 |--------|--------|
 | `Ctrl + Wheel` | Zoom in/out |
-| `Ctrl + 0` | Reset to 100% |
-| `Ctrl + =` | Zoom in |
-| `Ctrl + -` | Zoom out |
 | Double-click editor | Reset zoom |
+
+> Obsidian's built-in zoom shortcuts (`Ctrl + =`, `Ctrl + -`, `Ctrl + 0`) are left untouched. This plugin's own commands have no default hotkeys; assign them in **Settings → Hotkeys** if you want keyboard control.
 
 ### Status Bar
 - **Left click** - Quick zoom menu
@@ -105,15 +104,19 @@
 
 ## ⌨️ Keyboard Shortcuts
 
+To avoid overriding Obsidian's built-in zoom shortcuts, no command from this plugin is bound by default. All commands are available from the Command Palette and can be assigned in **Settings → Hotkeys**.
+
 | Command | Default |
 |---------|---------|
-| Reset Zoom | `Ctrl + 0` |
-| Zoom In | `Ctrl + =` |
-| Zoom Out | `Ctrl + -` |
-| Undo Zoom | `Ctrl + Shift + Z` |
-| Redo Zoom | `Ctrl + Shift + Y` |
-| Toggle Lock | Customizable |
-| Cycle Presets | Customizable |
+| Reset Zoom to 100% | Not assigned |
+| Zoom In | Not assigned |
+| Zoom Out | Not assigned |
+| Undo Zoom | Not assigned |
+| Redo Zoom | Not assigned |
+| Toggle Zoom Lock | Not assigned |
+| Cycle Preset Zoom | Not assigned |
+
+Preset commands (`Preset Zoom 75%`, `100%`, `125%`, `150%`, ...) are also available in the Command Palette.
 
 ---
 
