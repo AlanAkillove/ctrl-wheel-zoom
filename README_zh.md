@@ -153,7 +153,7 @@ Templates 文件夹下的文件缩放到 90%
 
 ## 📄 许可证
 
-[MIT License](LICENSE) © AlanAkillove
+[MIT License](LICENSE) © 2026 Jianqiu Zheng
 
 ---
 
