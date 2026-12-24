@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "minAppVersion": "0.15.0",
   "description": "A plugin that supports Ctrl + scroll wheel to zoom in/out the content of Obsidian notes",
-  "author": "Akillove",
-  "authorUrl": "",
+  "author": "Jianqiu Zheng",
+  "authorUrl": "https://github.com/AlanAkillove",
   "isDesktopOnly": true
 }
