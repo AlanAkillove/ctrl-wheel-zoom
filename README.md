@@ -153,7 +153,7 @@ Contributions are welcome! Feel free to:
 
 ## 📄 License
 
-[MIT License](LICENSE) © AlanAkillove
+[MIT License](LICENSE) © 2026 Jianqiu Zheng
 
 ---
 
