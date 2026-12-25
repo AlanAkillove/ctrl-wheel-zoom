@@ -3,7 +3,7 @@
   "name": "Ctrl Wheel Zoom",
   "version": "1.0.0",
   "minAppVersion": "1.4.0",
-  "description": "A plugin that supports Ctrl + scroll wheel to zoom in/out the content of Obsidian notes",
+  "description": "A small personal Obsidian plugin for zooming note content with Ctrl + mouse wheel.",
   "author": "Jianqiu Zheng",
   "authorUrl": "https://github.com/AlanAkillove",
   "isDesktopOnly": true
