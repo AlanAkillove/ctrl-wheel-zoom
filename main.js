@@ -165,6 +165,23 @@ const LANGUAGES = {
   }
 };
 
+const MANAGED_STYLE_PROPERTIES = ['zoom', 'font-size', 'transition'];
+
+const WHEEL_PIXELS_PER_NOTCH = 100;
+const WHEEL_LINES_PER_NOTCH = 3;
+const MAX_WHEEL_STEPS_PER_EVENT = 3;
+const WHEEL_GESTURE_TIMEOUT_MS = 250;
+
+// Views with their own spatial Ctrl+wheel zoom keep handling the wheel themselves.
+const PASS_THROUGH_SELECTORS = [
+  '.canvas-wrapper',
+  '.excalidraw-wrapper',
+  '.excalidraw',
+  '.pdf-container',
+  '.pdf-viewer-container',
+  '.pdf-embed'
+].join(', ');
+
 class CtrlWheelZoomPlugin extends obsidian.Plugin {
   constructor(app, manifest) {
     super(app, manifest);
@@ -174,35 +191,57 @@ class CtrlWheelZoomPlugin extends obsidian.Plugin {
     this.statusBarItem = null;
     this.currentLeafId = null;
     this.currentLeaf = null;
+    this.trackedWindows = new Set();
+    this.leafTargets = new Map();
+    this.styleRecords = new Map();
+    this.wheelGesture = null;
   }
 
   async onload() {
     await this.loadSettings();
-    
+
     const lang = LANGUAGES[this.settings.language];
     console.log(`${lang.pluginName} plugin loaded`);
 
     if (this.settings.rememberZoom && this.settings.savedZoomLevel) {
       this.zoomLevel = this.settings.savedZoomLevel;
     }
+    if (!Array.isArray(this.settings.zoomHistory)) {
+      this.settings.zoomHistory = [];
+    }
+    if (!this.settings.leafZoomLevels || typeof this.settings.leafZoomLevels !== 'object') {
+      this.settings.leafZoomLevels = {};
+    }
 
-    this.historyIndex = this.settings.zoomHistory ? this.settings.zoomHistory.length - 1 : -1;
+    this.historyIndex = this.settings.zoomHistory.length - 1;
+    this.trackedWindows = new Set();
+    this.leafTargets = new Map();
+    this.styleRecords = new Map();
+    this.wheelGesture = null;
 
     this.handleWheel = this.handleWheel.bind(this);
     this.handleDoubleClick = this.handleDoubleClick.bind(this);
     this.handleLeafChange = this.handleLeafChange.bind(this);
 
-    document.addEventListener('wheel', this.handleWheel, {
-      passive: false,
-      capture: true
-    });
-
-    if (this.settings.doubleClickReset) {
-      document.addEventListener('dblclick', this.handleDoubleClick, true);
-    }
+    this.attachToWindow(window);
 
     this.registerEvent(
       this.app.workspace.on('active-leaf-change', this.handleLeafChange)
+    );
+    this.registerEvent(
+      this.app.workspace.on('window-open', (workspaceWindow, openedWindow) => {
+        this.handleWindowOpen(workspaceWindow, openedWindow);
+      })
+    );
+    this.registerEvent(
+      this.app.workspace.on('window-close', (workspaceWindow, closedWindow) => {
+        this.detachFromWindow(closedWindow || (workspaceWindow && workspaceWindow.win));
+      })
+    );
+    this.registerEvent(
+      this.app.workspace.on('layout-change', () => {
+        this.handleLayoutChange();
+      })
     );
 
     this.registerCommands();
@@ -213,44 +252,41 @@ class CtrlWheelZoomPlugin extends obsidian.Plugin {
     }
 
     this.app.workspace.onLayoutReady(() => {
+      this.attachExistingWindows();
       this.currentLeaf = this.app.workspace.activeLeaf;
       this.currentLeafId = this.getLeafId(this.currentLeaf);
-      
-      if (this.settings.independentZoom) {
-        this.applyAllLeafZooms();
-      } else if (this.settings.rememberZoom) {
-        this.applyZoom();
-      }
+      this.refreshZoomDisplay();
     });
   }
 
   registerCommands() {
     const lang = LANGUAGES[this.settings.language];
 
+    // Commands intentionally have no default hotkeys; users can assign them
+    // in Settings -> Hotkeys without overriding Obsidian's built-in zoom keys.
     this.addCommand({
       id: 'reset-zoom',
       name: lang.resetZoom,
-      hotkeys: [{ modifiers: ['Mod'], key: '0' }],
       callback: () => this.setZoom(1.0)
     });
 
     this.addCommand({
       id: 'zoom-in',
       name: lang.zoomIn,
-      hotkeys: [{ modifiers: ['Mod'], key: '=' }],
       callback: () => {
         if (this.settings.zoomLocked) return;
-        this.setZoom(Math.min(this.zoomLevel + this.settings.step, this.settings.maxZoom));
+        const leaf = this.getActiveLeaf();
+        this.setZoom(this.clampZoom(this.getCurrentZoom(leaf) + this.settings.step), true, leaf);
       }
     });
 
     this.addCommand({
       id: 'zoom-out',
       name: lang.zoomOut,
-      hotkeys: [{ modifiers: ['Mod'], key: '-' }],
       callback: () => {
         if (this.settings.zoomLocked) return;
-        this.setZoom(Math.max(this.zoomLevel - this.settings.step, this.settings.minZoom));
+        const leaf = this.getActiveLeaf();
+        this.setZoom(this.clampZoom(this.getCurrentZoom(leaf) - this.settings.step), true, leaf);
       }
     });
 
@@ -272,14 +308,12 @@ class CtrlWheelZoomPlugin extends obsidian.Plugin {
     this.addCommand({
       id: 'undo-zoom',
       name: lang.undoZoom,
-      hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'z' }],
       callback: () => this.undoZoom()
     });
 
     this.addCommand({
       id: 'redo-zoom',
       name: lang.redoZoom,
-      hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'y' }],
       callback: () => this.redoZoom()
     });
 
@@ -301,57 +335,270 @@ class CtrlWheelZoomPlugin extends obsidian.Plugin {
   async onunload() {
     const lang = LANGUAGES[this.settings.language];
     console.log(`${lang.pluginName} plugin unloaded`);
-    
-    document.removeEventListener('wheel', this.handleWheel, true);
-    document.removeEventListener('dblclick', this.handleDoubleClick, true);
-    
+
+    for (const win of Array.from(this.trackedWindows)) {
+      this.detachFromWindow(win);
+    }
+    this.resetAllZoom();
+
+    if (this.statusBarItem) {
+      this.statusBarItem.remove();
+      this.statusBarItem = null;
+    }
+
     if (this.settings.rememberZoom) {
       this.settings.savedZoomLevel = this.zoomLevel;
       await this.saveSettings();
     }
-    
-    if (this.statusBarItem) {
-      this.statusBarItem.remove();
-    }
-    
-    this.resetAllZoom();
   }
 
-  async loadSettings() {
-    const data = await this.loadData();
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
-    if (typeof this.settings.presets === 'string') {
-      this.settings.presets = this.settings.presets.split(',').map(s => parseFloat(s.trim())).filter(n => !isNaN(n));
+  attachToWindow(win) {
+    if (!win || !win.document || this.trackedWindows.has(win)) return;
+    this.trackedWindows.add(win);
+    win.addEventListener('wheel', this.handleWheel, {
+      passive: false,
+      capture: true
+    });
+    win.addEventListener('dblclick', this.handleDoubleClick, true);
+  }
+
+  attachExistingWindows() {
+    this.iterateLeaves(leaf => {
+      const view = leaf && leaf.view;
+      const containerEl = (view && view.containerEl) || (leaf && leaf.containerEl);
+      const win = containerEl && containerEl.ownerDocument && containerEl.ownerDocument.defaultView;
+      if (win) this.attachToWindow(win);
+    });
+  }
+
+  detachFromWindow(win) {
+    if (!win) return;
+    if (this.trackedWindows.has(win)) {
+      this.trackedWindows.delete(win);
+      try {
+        win.removeEventListener('wheel', this.handleWheel, true);
+        win.removeEventListener('dblclick', this.handleDoubleClick, true);
+      } catch (e) {
+        // The pop-out window may already be closed.
+      }
+    }
+    this.restoreWindowStyles(win);
+  }
+
+  restoreWindowStyles(win) {
+    const doc = win && win.document;
+    if (!doc) return;
+
+    for (const [leaf, target] of Array.from(this.leafTargets.entries())) {
+      if (target && target.ownerDocument === doc) {
+        this.leafTargets.delete(leaf);
+      }
+    }
+    for (const [el, record] of Array.from(this.styleRecords.entries())) {
+      if (el.ownerDocument === doc) {
+        this.restoreElementStyles(el, record);
+      }
+    }
+    if (this.wheelGesture && this.wheelGesture.win === win) {
+      this.wheelGesture = null;
     }
   }
 
-  async saveSettings() {
-    await this.saveData(this.settings);
+  handleWindowOpen(workspaceWindow, openedWindow) {
+    const win = openedWindow || (workspaceWindow && workspaceWindow.win);
+    if (!win) return;
+    this.attachToWindow(win);
+    this.handleLayoutChange();
   }
 
-  showNotice(message) {
-    if (this.settings.showNotice) {
-      new obsidian.Notice(message);
+  handleLayoutChange() {
+    this.pruneDisconnectedTargets();
+    this.attachExistingWindows();
+    this.refreshZoomDisplay();
+  }
+
+  pruneDisconnectedTargets() {
+    for (const [leaf, target] of Array.from(this.leafTargets.entries())) {
+      if (!target || (typeof target.isConnected === 'boolean' && !target.isConnected)) {
+        this.restoreLeafTarget(leaf);
+      }
     }
+  }
+
+  refreshZoomDisplay() {
+    if (this.settings.independentZoom) {
+      this.applyAllLeafZooms();
+    } else {
+      this.applyZoom();
+    }
+  }
+
+  iterateLeaves(callback) {
+    const workspace = this.app && this.app.workspace;
+    if (!workspace) return;
+    if (typeof workspace.iterateAllLeaves === 'function') {
+      workspace.iterateAllLeaves(callback);
+    } else if (typeof workspace.getLeavesOfType === 'function') {
+      workspace.getLeavesOfType('markdown').forEach(callback);
+    }
+  }
+
+  getActiveLeaf() {
+    return (this.app.workspace && this.app.workspace.activeLeaf) || this.currentLeaf;
+  }
+
+  isMarkdownLeaf(leaf) {
+    const view = leaf && leaf.view;
+    if (view && typeof view.getViewType === 'function') {
+      return view.getViewType() === 'markdown';
+    }
+    const leafContent = leaf && leaf.containerEl && leaf.containerEl.querySelector
+      ? leaf.containerEl.querySelector('.workspace-leaf-content')
+      : null;
+    const dataType = leafContent && leafContent.getAttribute ? leafContent.getAttribute('data-type') : null;
+    if (dataType) return dataType === 'markdown';
+    return !!(view && view.file && view.file.extension === 'md');
+  }
+
+  getMarkdownZoomTarget(leaf) {
+    if (!leaf || !this.isMarkdownLeaf(leaf)) return null;
+
+    const view = leaf.view;
+    const contentEl = (view && view.contentEl) ||
+      (leaf.containerEl && leaf.containerEl.querySelector ? leaf.containerEl.querySelector('.view-content') : null);
+    if (!contentEl || typeof contentEl.querySelector !== 'function') return null;
+
+    const findEditor = () => {
+      const source = contentEl.querySelector('.markdown-source-view');
+      if (!source) return null;
+      const editor = source.querySelector('.cm-editor');
+      return (editor && editor.querySelector('.cm-scroller')) || source.querySelector('.cm-scroller');
+    };
+    const findPreview = () => {
+      const reading = contentEl.querySelector('.markdown-reading-view');
+      if (!reading) return null;
+      return reading.querySelector('.markdown-preview-view');
+    };
+
+    const mode = view && typeof view.getMode === 'function' ? view.getMode() : null;
+    if (mode === 'source') return findEditor();
+    if (mode === 'preview') return findPreview();
+    return findEditor() || findPreview();
+  }
+
+  getZoomableLeafElement(leaf) {
+    if (!leaf) return null;
+    const markdownTarget = this.getMarkdownZoomTarget(leaf);
+    if (markdownTarget) return markdownTarget;
+    if (this.isMarkdownLeaf(leaf)) return null;
+    if (leaf.containerEl && leaf.containerEl.querySelector) {
+      return leaf.containerEl.querySelector('.workspace-leaf-content') || leaf.containerEl;
+    }
+    return null;
+  }
+
+  setLeafTarget(leaf, target) {
+    const previous = this.leafTargets.get(leaf);
+    if (previous === target) return;
+    if (previous) {
+      this.leafTargets.delete(leaf);
+      if (!this.isLeafTargetInUse(previous)) {
+        this.restoreElementStyles(previous);
+      }
+    }
+    if (target) {
+      this.leafTargets.set(leaf, target);
+    }
+  }
+
+  isLeafTargetInUse(target) {
+    for (const value of this.leafTargets.values()) {
+      if (value === target) return true;
+    }
+    return false;
+  }
+
+  restoreLeafTarget(leaf) {
+    const target = this.leafTargets.get(leaf);
+    this.leafTargets.delete(leaf);
+    if (target && !this.isLeafTargetInUse(target)) {
+      this.restoreElementStyles(target);
+    }
+  }
+
+  applyElementStyles(el, desiredStyles) {
+    if (!el || !el.style) return;
+
+    let record = this.styleRecords.get(el);
+    if (!record) {
+      record = { original: new Map(), applied: new Set() };
+      this.styleRecords.set(el, record);
+    }
+
+    MANAGED_STYLE_PROPERTIES.forEach(prop => {
+      const value = desiredStyles[prop];
+      if (value !== undefined) {
+        if (!record.original.has(prop)) {
+          record.original.set(prop, {
+            value: el.style.getPropertyValue(prop),
+            priority: typeof el.style.getPropertyPriority === 'function'
+              ? el.style.getPropertyPriority(prop)
+              : ''
+          });
+        }
+        el.style.setProperty(prop, value, '');
+        record.applied.add(prop);
+      } else if (record.applied.has(prop)) {
+        this.restoreStyleProperty(el, record, prop);
+      }
+    });
+
+    if (record.applied.size === 0) {
+      this.styleRecords.delete(el);
+    }
+  }
+
+  restoreStyleProperty(el, record, prop) {
+    const original = record.original.get(prop);
+    try {
+      if (!original || !original.value) {
+        el.style.removeProperty(prop);
+      } else {
+        el.style.setProperty(prop, original.value, original.priority || '');
+      }
+    } catch (e) {
+      // Ignore elements whose window has already been destroyed.
+    }
+    record.original.delete(prop);
+    record.applied.delete(prop);
+  }
+
+  restoreElementStyles(el, record = this.styleRecords.get(el)) {
+    if (!record) return;
+    for (const prop of Array.from(record.applied)) {
+      this.restoreStyleProperty(el, record, prop);
+    }
+    record.original.clear();
+    this.styleRecords.delete(el);
   }
 
   handleLeafChange(leaf) {
     if (!leaf) return;
-    
+
     const leafId = this.getLeafId(leaf);
     this.currentLeaf = leaf;
     this.currentLeafId = leafId;
-    
+
     if (this.settings.enableAutoZoom && leaf.view && leaf.view.file) {
       const autoZoom = this.getAutoZoomLevel(leaf.view.file);
       if (autoZoom !== null) {
-        this.setZoom(autoZoom, false);
+        this.setZoom(autoZoom, false, leaf, { applyToLeaf: true });
         const lang = LANGUAGES[this.settings.language];
         this.showNotice(`${lang.autoZoomApplied}: ${Math.round(autoZoom * 100)}%`);
         return;
       }
     }
-    
+
     if (this.settings.independentZoom && leafId) {
       if (this.settings.leafZoomLevels[leafId] !== undefined) {
         this.zoomLevel = this.settings.leafZoomLevels[leafId];
@@ -360,6 +607,16 @@ class CtrlWheelZoomPlugin extends obsidian.Plugin {
         this.settings.leafZoomLevels[leafId] = 1.0;
       }
       this.applyZoomToLeaf(leaf, this.zoomLevel);
+      this.updateStatusBar();
+      return;
+    }
+
+    if (!this.settings.independentZoom) {
+      if (this.getMarkdownZoomTarget(leaf)) {
+        this.applyZoom();
+      } else {
+        this.restoreLeafTarget(leaf);
+      }
       this.updateStatusBar();
     }
   }
@@ -403,105 +660,251 @@ class CtrlWheelZoomPlugin extends obsidian.Plugin {
     return null;
   }
 
+  getEventTargetElement(e) {
+    const target = e && e.target;
+    if (!target) return null;
+    if (target.nodeType === 1) return target;
+    return target.parentElement || null;
+  }
+
+  findLeafForElement(el) {
+    let found = null;
+    this.iterateLeaves(leaf => {
+      if (found) return;
+      const container = leaf && leaf.containerEl;
+      if (container && typeof container.contains === 'function' && container.contains(el)) {
+        found = leaf;
+      }
+    });
+    return found;
+  }
+
+  normalizeWheelSteps(e) {
+    const deltaY = Number(e.deltaY);
+    if (!deltaY) return 0;
+
+    let wheelSteps;
+    if (e.deltaMode === 1) {
+      wheelSteps = deltaY / WHEEL_LINES_PER_NOTCH;
+    } else if (e.deltaMode === 2) {
+      wheelSteps = Math.sign(deltaY);
+    } else {
+      wheelSteps = deltaY / WHEEL_PIXELS_PER_NOTCH;
+    }
+    wheelSteps = Math.max(-MAX_WHEEL_STEPS_PER_EVENT, Math.min(MAX_WHEEL_STEPS_PER_EVENT, wheelSteps));
+    // Wheel up (negative deltaY) zooms in.
+    return -wheelSteps;
+  }
+
   handleWheel(e) {
-    if (!e.ctrlKey) return;
-    
+    if (!e || !e.ctrlKey || !e.deltaY) return;
+
+    const targetEl = this.getEventTargetElement(e);
+    if (!targetEl || typeof targetEl.closest !== 'function') return;
+    if (targetEl.closest(PASS_THROUGH_SELECTORS)) return;
+
+    const leaf = this.findLeafForElement(targetEl);
+    if (!leaf) return;
+    const zoomTarget = this.getMarkdownZoomTarget(leaf);
+    if (!zoomTarget || !zoomTarget.contains(targetEl)) return;
+
     e.preventDefault();
     e.stopPropagation();
 
     if (this.settings.zoomLocked) {
+      this.wheelGesture = null;
       return;
     }
 
-    const newZoom = e.deltaY < 0 
-      ? Math.min(this.zoomLevel + this.settings.step, this.settings.maxZoom)
-      : Math.max(this.zoomLevel - this.settings.step, this.settings.minZoom);
+    const steps = this.normalizeWheelSteps(e);
+    if (steps === 0) return;
 
-    this.setZoom(newZoom);
+    const now = Date.now();
+    let gesture = this.wheelGesture;
+    if (!gesture ||
+        gesture.leaf !== leaf ||
+        gesture.target !== zoomTarget ||
+        now - gesture.lastTime > WHEEL_GESTURE_TIMEOUT_MS) {
+      const currentZoom = this.getCurrentZoom(leaf);
+      const rect = typeof zoomTarget.getBoundingClientRect === 'function'
+        ? zoomTarget.getBoundingClientRect()
+        : null;
+      gesture = {
+        leaf,
+        target: zoomTarget,
+        win: (zoomTarget.ownerDocument && zoomTarget.ownerDocument.defaultView) || null,
+        baseZoom: currentZoom,
+        startZoom: currentZoom,
+        startScroll: typeof zoomTarget.scrollTop === 'number' ? zoomTarget.scrollTop : 0,
+        offsetY: rect && typeof e.clientY === 'number' ? e.clientY - rect.top : null,
+        steps: 0,
+        lastTime: now,
+        historyRecorded: false,
+        historyEntryIndex: null
+      };
+      this.wheelGesture = gesture;
+    }
+
+    gesture.lastTime = now;
+    gesture.steps += steps;
+    const newZoom = this.clampZoom(gesture.baseZoom + this.settings.step * gesture.steps);
+    let recordHistory = false;
+    if (!gesture.historyRecorded && newZoom !== gesture.startZoom) {
+      recordHistory = true;
+      gesture.historyRecorded = true;
+    }
+
+    this.setZoom(newZoom, recordHistory, leaf, { wheelGesture: true });
+    if (recordHistory) {
+      gesture.historyEntryIndex = this.historyIndex;
+    } else if (gesture.historyRecorded && gesture.historyEntryIndex !== null &&
+        this.settings.zoomHistory && gesture.historyEntryIndex < this.settings.zoomHistory.length) {
+      // Keep the single history entry recorded for this gesture in sync with its final value.
+      this.settings.zoomHistory[gesture.historyEntryIndex] = newZoom;
+    }
+    this.applyWheelAnchor(gesture, newZoom);
+  }
+
+  applyWheelAnchor(gesture, zoomLevel) {
+    if (this.settings.useFontSize) return;
+    const target = gesture && gesture.target;
+    if (!target || gesture.offsetY === null || typeof target.scrollTop !== 'number') return;
+    if (!gesture.baseZoom || !zoomLevel) return;
+
+    const nextScroll = gesture.startScroll + gesture.offsetY / gesture.baseZoom - gesture.offsetY / zoomLevel;
+    if (isFinite(nextScroll)) {
+      target.scrollTop = Math.max(0, nextScroll);
+    }
   }
 
   handleDoubleClick(e) {
-    const target = e.target;
-    const isEditor = target.closest('.markdown-source-view, .markdown-preview-view, .cm-editor, .cm-content');
-    
-    if (isEditor && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-      this.setZoom(1.0);
+    if (!this.settings.doubleClickReset) return;
+    if (!e || e.ctrlKey || e.shiftKey || e.altKey) return;
+
+    const targetEl = this.getEventTargetElement(e);
+    if (!targetEl || typeof targetEl.closest !== 'function') return;
+    if (!targetEl.closest('.markdown-source-view, .markdown-preview-view, .cm-editor, .cm-content')) return;
+    if (targetEl.closest(PASS_THROUGH_SELECTORS)) return;
+
+    const leaf = this.findLeafForElement(targetEl);
+    if (!leaf) return;
+    const zoomTarget = this.getMarkdownZoomTarget(leaf);
+    if (!zoomTarget || !zoomTarget.contains(targetEl)) return;
+
+    this.setZoom(1.0, true, leaf);
+  }
+
+  roundZoom(level) {
+    const numeric = Number(level);
+    if (!isFinite(numeric)) return 1.0;
+    return Math.round(numeric * 10000) / 10000;
+  }
+
+  clampZoom(level) {
+    const lo = Math.min(this.settings.minZoom, this.settings.maxZoom);
+    const hi = Math.max(this.settings.minZoom, this.settings.maxZoom);
+    return this.roundZoom(Math.min(hi, Math.max(lo, Number(level))));
+  }
+
+  getLeafStoredZoom(leaf) {
+    const leafId = this.getLeafId(leaf);
+    if (leafId && this.settings.leafZoomLevels && this.settings.leafZoomLevels[leafId] !== undefined) {
+      return this.settings.leafZoomLevels[leafId];
+    }
+    return 1.0;
+  }
+
+  getCurrentZoom(leaf) {
+    if (this.settings.independentZoom) {
+      return leaf ? this.getLeafStoredZoom(leaf) : 1.0;
+    }
+    return this.zoomLevel;
+  }
+
+  recordZoomHistory(oldZoom, newZoom) {
+    let history = Array.isArray(this.settings.zoomHistory) ? this.settings.zoomHistory.slice() : [];
+    if (this.historyIndex < 0 || history.length === 0) {
+      history = [oldZoom];
+      this.historyIndex = 0;
+    } else {
+      history = history.slice(0, this.historyIndex + 1);
+    }
+    history.push(newZoom);
+    const maxSize = Math.max(1, this.settings.maxHistorySize || 20);
+    if (history.length > maxSize) {
+      history = history.slice(history.length - maxSize);
+    }
+    this.settings.zoomHistory = history;
+    this.historyIndex = history.length - 1;
+  }
+
+  applyZoomValue(level, leaf, options = {}) {
+    if (this.settings.independentZoom && leaf) {
+      const leafId = this.getLeafId(leaf);
+      if (leafId) {
+        if (!this.settings.leafZoomLevels) this.settings.leafZoomLevels = {};
+        this.settings.leafZoomLevels[leafId] = level;
+        this.applyZoomToLeaf(leaf, level);
+        return;
+      }
+    }
+    if (this.settings.independentZoom && !leaf) return;
+
+    this.applyZoom();
+    if (options.applyToLeaf && leaf) {
+      this.applyZoomToLeaf(leaf, level);
     }
   }
 
-  setZoom(level, addToHistory = true) {
+  setZoom(level, addToHistory = true, leaf = null, options = {}) {
     const lang = LANGUAGES[this.settings.language];
-    const oldZoom = this.zoomLevel;
-    this.zoomLevel = level;
+    const targetLeaf = leaf || this.getActiveLeaf();
+    const normalizedLevel = this.roundZoom(level);
+    const oldZoom = this.getCurrentZoom(targetLeaf);
 
-    if (addToHistory && oldZoom !== level) {
-      if (this.historyIndex < this.settings.zoomHistory.length - 1) {
-        this.settings.zoomHistory = this.settings.zoomHistory.slice(0, this.historyIndex + 1);
-      }
-      this.settings.zoomHistory.push(oldZoom);
-      if (this.settings.zoomHistory.length > this.settings.maxHistorySize) {
-        this.settings.zoomHistory.shift();
-      }
-      this.historyIndex = this.settings.zoomHistory.length - 1;
+    if (addToHistory && oldZoom !== normalizedLevel) {
+      this.recordZoomHistory(oldZoom, normalizedLevel);
     }
 
-    if (this.settings.independentZoom && this.currentLeafId) {
-      this.settings.leafZoomLevels[this.currentLeafId] = level;
-      if (this.currentLeaf) {
-        this.applyZoomToLeaf(this.currentLeaf, level);
-      }
-    } else {
-      this.applyZoom();
-    }
-    
+    this.zoomLevel = normalizedLevel;
+    this.applyZoomValue(normalizedLevel, targetLeaf, options);
+
     this.updateStatusBar();
-    this.showNotice(`${lang.currentZoom}: ${Math.round(this.zoomLevel * 100)}%`);
+    if (!options.wheelGesture || Math.round(oldZoom * 100) !== Math.round(normalizedLevel * 100)) {
+      this.showNotice(`${lang.currentZoom}: ${Math.round(normalizedLevel * 100)}%`);
+    }
   }
 
   undoZoom() {
     const lang = LANGUAGES[this.settings.language];
-    if (this.historyIndex < 0) {
+    if (this.historyIndex <= 0 || !this.settings.zoomHistory || this.settings.zoomHistory.length === 0) {
       this.showNotice(lang.noUndo);
       return;
     }
-    const prevZoom = this.settings.zoomHistory[this.historyIndex];
     this.historyIndex--;
+    const prevZoom = this.roundZoom(this.settings.zoomHistory[this.historyIndex]);
+    const leaf = this.getActiveLeaf();
     this.zoomLevel = prevZoom;
-    
-    if (this.settings.independentZoom && this.currentLeafId) {
-      this.settings.leafZoomLevels[this.currentLeafId] = prevZoom;
-      if (this.currentLeaf) {
-        this.applyZoomToLeaf(this.currentLeaf, prevZoom);
-      }
-    } else {
-      this.applyZoom();
-    }
-    
+    this.applyZoomValue(prevZoom, leaf);
+
     this.updateStatusBar();
-    this.showNotice(`${lang.currentZoom}: ${Math.round(this.zoomLevel * 100)}%`);
+    this.showNotice(`${lang.currentZoom}: ${Math.round(prevZoom * 100)}%`);
   }
 
   redoZoom() {
     const lang = LANGUAGES[this.settings.language];
-    if (this.historyIndex >= this.settings.zoomHistory.length - 1) {
+    if (!this.settings.zoomHistory || this.historyIndex >= this.settings.zoomHistory.length - 1) {
       this.showNotice(lang.noRedo);
       return;
     }
     this.historyIndex++;
-    const nextZoom = this.settings.zoomHistory[this.historyIndex];
+    const nextZoom = this.roundZoom(this.settings.zoomHistory[this.historyIndex]);
+    const leaf = this.getActiveLeaf();
     this.zoomLevel = nextZoom;
-    
-    if (this.settings.independentZoom && this.currentLeafId) {
-      this.settings.leafZoomLevels[this.currentLeafId] = nextZoom;
-      if (this.currentLeaf) {
-        this.applyZoomToLeaf(this.currentLeaf, nextZoom);
-      }
-    } else {
-      this.applyZoom();
-    }
-    
+    this.applyZoomValue(nextZoom, leaf);
+
     this.updateStatusBar();
-    this.showNotice(`${lang.currentZoom}: ${Math.round(this.zoomLevel * 100)}%`);
+    this.showNotice(`${lang.currentZoom}: ${Math.round(nextZoom * 100)}%`);
   }
 
   cyclePresets() {
@@ -518,26 +921,67 @@ class CtrlWheelZoomPlugin extends obsidian.Plugin {
     }
   }
 
+  applyZoomCSS() {
+    this.applyZoomToAllMarkdownLeaves(false);
+  }
+
+  applyFontSizeZoom() {
+    this.applyZoomToAllMarkdownLeaves(true);
+  }
+
+  applyZoomToAllMarkdownLeaves(useFontSize) {
+    this.iterateLeaves(leaf => {
+      const target = this.getMarkdownZoomTarget(leaf);
+      if (!target) return;
+      this.setLeafTarget(leaf, target);
+      if (useFontSize) {
+        this.applyFontSizeZoomToElement(target, this.zoomLevel);
+      } else {
+        this.applyZoomCSSToElement(target, this.zoomLevel);
+      }
+    });
+  }
+
   applyZoomToLeaf(leaf, zoomLevel) {
     if (!leaf || !leaf.containerEl) return;
-    
-    const container = leaf.containerEl;
-    
+    const markdownTarget = this.getMarkdownZoomTarget(leaf);
+    if (!markdownTarget) {
+      if (this.roundZoom(zoomLevel) === 1) {
+        this.restoreLeafTarget(leaf);
+        return;
+      }
+      const target = this.getZoomableLeafElement(leaf);
+      this.applyZoomToLeafTarget(leaf, target, zoomLevel);
+      return;
+    }
+    this.applyZoomToLeafTarget(leaf, markdownTarget, zoomLevel);
+  }
+
+  applyZoomToLeafTarget(leaf, target, zoomLevel) {
+    if (!target) {
+      this.restoreLeafTarget(leaf);
+      return;
+    }
+    this.setLeafTarget(leaf, target);
     if (this.settings.useFontSize) {
-      this.applyFontSizeZoomToElement(container, zoomLevel);
+      this.applyFontSizeZoomToElement(target, zoomLevel);
     } else {
-      this.applyZoomCSSToElement(container, zoomLevel);
+      this.applyZoomCSSToElement(target, zoomLevel);
     }
   }
 
   applyAllLeafZooms() {
-    const leaves = this.app.workspace.getLeavesOfType('markdown');
-    leaves.forEach(leaf => {
+    this.iterateLeaves(leaf => {
       const leafId = this.getLeafId(leaf);
-      const zoomLevel = this.settings.leafZoomLevels[leafId] || 1.0;
-      this.applyZoomToLeaf(leaf, zoomLevel);
+      const stored = leafId && this.settings.leafZoomLevels ? this.settings.leafZoomLevels[leafId] : undefined;
+      const zoomLevel = stored !== undefined ? stored : 1.0;
+      const hasMarkdownTarget = !!this.getMarkdownZoomTarget(leaf);
+      const hasCustomZoom = stored !== undefined && Math.abs(stored - 1.0) > 0.0001;
+      if (hasMarkdownTarget || hasCustomZoom) {
+        this.applyZoomToLeaf(leaf, zoomLevel);
+      }
     });
-    
+
     const activeLeaf = this.app.workspace.activeLeaf;
     if (activeLeaf) {
       const activeLeafId = this.getLeafId(activeLeaf);
@@ -545,191 +989,58 @@ class CtrlWheelZoomPlugin extends obsidian.Plugin {
         this.zoomLevel = this.settings.leafZoomLevels[activeLeafId];
       }
     }
-    
+
     this.updateStatusBar();
   }
 
-  applyZoomCSSToElement(container, zoomLevel) {
-    const selectors = [
-      '.markdown-source-view',
-      '.markdown-preview-view',
-      '.markdown-reading-view',
-      '.workspace-leaf-content',
-      '.cm-content',
-      '.cm-editor',
-      '.markdown-preview-sizer',
-      '.markdown-preview-pusher',
-      'img',
-      '.internal-embed',
-      '.image-embed'
-    ];
-
-    const transition = this.settings.enableAnimation 
-      ? `zoom ${this.settings.animationDuration}ms ease-out, transform ${this.settings.animationDuration}ms ease-out` 
-      : '';
-
-    selectors.forEach(selector => {
-      const elements = container.querySelectorAll(selector);
-      elements.forEach(el => {
-        if (this.settings.enableAnimation) {
-          el.style.transition = transition;
-        }
-        el.style.zoom = zoomLevel;
-      });
-    });
+  applyZoomCSSToElement(element, zoomLevel) {
+    if (!element) return;
+    if (this.roundZoom(zoomLevel) === 1) {
+      this.restoreElementStyles(element);
+      return;
+    }
+    const styles = { zoom: String(this.roundZoom(zoomLevel)) };
+    if (this.settings.enableAnimation) {
+      styles.transition = `zoom ${this.settings.animationDuration}ms ease-out`;
+    }
+    this.applyElementStyles(element, styles);
   }
 
-  applyZoomCSS() {
-    const selectors = [
-      '.markdown-source-view',
-      '.markdown-preview-view',
-      '.markdown-reading-view',
-      '.workspace-leaf-content',
-      '.cm-content',
-      '.cm-editor',
-      '.markdown-preview-sizer',
-      '.markdown-preview-pusher',
-      'img',
-      '.internal-embed',
-      '.image-embed'
-    ];
-
-    const transition = this.settings.enableAnimation 
-      ? `zoom ${this.settings.animationDuration}ms ease-out, transform ${this.settings.animationDuration}ms ease-out` 
-      : '';
-
-    selectors.forEach(selector => {
-      const elements = document.querySelectorAll(selector);
-      elements.forEach(el => {
-        if (this.settings.enableAnimation) {
-          el.style.transition = transition;
-        }
-        el.style.zoom = this.zoomLevel;
-      });
-    });
-
-    console.log(`Zoom level: ${Math.round(this.zoomLevel * 100)}%`);
-  }
-
-  applyFontSizeZoomToElement(container, zoomLevel) {
+  applyFontSizeZoomToElement(element, zoomLevel) {
+    if (!element) return;
     const fontSize = Math.round(this.settings.baseFontSize * zoomLevel);
-    
-    const textSelectors = [
-      '.markdown-source-view',
-      '.markdown-preview-view',
-      '.markdown-reading-view',
-      '.cm-content',
-      '.cm-editor .cm-line',
-      '.markdown-preview-sizer',
-      'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-      'li', 'span', 'div'
-    ];
-
-    const imageSelectors = [
-      'img',
-      '.internal-embed img',
-      '.image-embed img'
-    ];
-
-    const transition = this.settings.enableAnimation 
-      ? `font-size ${this.settings.animationDuration}ms ease-out, transform ${this.settings.animationDuration}ms ease-out` 
-      : '';
-
-    textSelectors.forEach(selector => {
-      const elements = container.querySelectorAll(selector);
-      elements.forEach(el => {
-        if (this.settings.enableAnimation) {
-          el.style.transition = transition;
-        }
-        el.style.fontSize = `${fontSize}px`;
-      });
-    });
-
-    imageSelectors.forEach(selector => {
-      const elements = container.querySelectorAll(selector);
-      elements.forEach(el => {
-        if (this.settings.enableAnimation) {
-          el.style.transition = transition;
-        }
-        el.style.transform = `scale(${zoomLevel})`;
-        el.style.transformOrigin = 'center top';
-      });
-    });
-  }
-
-  applyFontSizeZoom() {
-    const fontSize = Math.round(this.settings.baseFontSize * this.zoomLevel);
-    
-    const textSelectors = [
-      '.markdown-source-view',
-      '.markdown-preview-view',
-      '.markdown-reading-view',
-      '.cm-content',
-      '.cm-editor .cm-line',
-      '.markdown-preview-sizer',
-      'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-      'li', 'span', 'div'
-    ];
-
-    const imageSelectors = [
-      'img',
-      '.internal-embed img',
-      '.image-embed img'
-    ];
-
-    const transition = this.settings.enableAnimation 
-      ? `font-size ${this.settings.animationDuration}ms ease-out, transform ${this.settings.animationDuration}ms ease-out` 
-      : '';
-
-    textSelectors.forEach(selector => {
-      const elements = document.querySelectorAll(selector);
-      elements.forEach(el => {
-        if (this.settings.enableAnimation) {
-          el.style.transition = transition;
-        }
-        el.style.fontSize = `${fontSize}px`;
-      });
-    });
-
-    imageSelectors.forEach(selector => {
-      const elements = document.querySelectorAll(selector);
-      elements.forEach(el => {
-        if (this.settings.enableAnimation) {
-          el.style.transition = transition;
-        }
-        el.style.transform = `scale(${this.zoomLevel})`;
-        el.style.transformOrigin = 'center top';
-      });
-    });
-
-    console.log(`Font size: ${fontSize}px (zoom: ${Math.round(this.zoomLevel * 100)}%)`);
+    const styles = { 'font-size': `${fontSize}px` };
+    if (this.settings.enableAnimation) {
+      styles.transition = `font-size ${this.settings.animationDuration}ms ease-out`;
+    }
+    this.applyElementStyles(element, styles);
   }
 
   resetAllZoom() {
-    const selectors = [
-      '.markdown-source-view',
-      '.markdown-preview-view',
-      '.markdown-reading-view',
-      '.workspace-leaf-content',
-      '.cm-content',
-      '.cm-editor',
-      '.markdown-preview-sizer',
-      '.markdown-preview-pusher',
-      'img',
-      '.internal-embed',
-      '.image-embed'
-    ];
+    for (const el of Array.from(this.styleRecords.keys())) {
+      this.restoreElementStyles(el);
+    }
+    this.leafTargets.clear();
+    this.styleRecords.clear();
+    this.wheelGesture = null;
+  }
 
-    selectors.forEach(selector => {
-      const elements = document.querySelectorAll(selector);
-      elements.forEach(el => {
-        el.style.zoom = '';
-        el.style.fontSize = '';
-        el.style.transition = '';
-        el.style.transform = '';
-        el.style.transformOrigin = '';
-      });
-    });
+  async loadSettings() {
+    const data = await this.loadData();
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
+    if (typeof this.settings.presets === 'string') {
+      this.settings.presets = this.settings.presets.split(',').map(s => parseFloat(s.trim())).filter(n => !isNaN(n));
+    }
+  }
+
+  async saveSettings() {
+    await this.saveData(this.settings);
+  }
+
+  showNotice(message) {
+    if (this.settings.showNotice) {
+      new obsidian.Notice(message);
+    }
   }
 
   createStatusBar() {
@@ -937,7 +1248,7 @@ class CtrlWheelZoomSettingTab extends obsidian.PluginSettingTab {
         .setValue(this.plugin.settings.useFontSize)
         .onChange(async (value) => {
           this.plugin.settings.useFontSize = value;
-          this.plugin.applyZoom();
+          this.plugin.refreshZoomDisplay();
           await this.plugin.saveSettings();
         }));
 
@@ -951,7 +1262,7 @@ class CtrlWheelZoomSettingTab extends obsidian.PluginSettingTab {
           const num = parseInt(value);
           if (!isNaN(num) && num > 8 && num < 32) {
             this.plugin.settings.baseFontSize = num;
-            this.plugin.applyZoom();
+            this.plugin.refreshZoomDisplay();
             await this.plugin.saveSettings();
           }
         }));
@@ -1027,11 +1338,6 @@ class CtrlWheelZoomSettingTab extends obsidian.PluginSettingTab {
         .setValue(this.plugin.settings.doubleClickReset)
         .onChange(async (value) => {
           this.plugin.settings.doubleClickReset = value;
-          if (value) {
-            document.addEventListener('dblclick', this.plugin.handleDoubleClick, true);
-          } else {
-            document.removeEventListener('dblclick', this.plugin.handleDoubleClick, true);
-          }
           await this.plugin.saveSettings();
         }));
 
@@ -1042,11 +1348,7 @@ class CtrlWheelZoomSettingTab extends obsidian.PluginSettingTab {
         .setValue(this.plugin.settings.independentZoom)
         .onChange(async (value) => {
           this.plugin.settings.independentZoom = value;
-          if (value) {
-            this.plugin.applyAllLeafZooms();
-          } else {
-            this.plugin.applyZoom();
-          }
+          this.plugin.refreshZoomDisplay();
           await this.plugin.saveSettings();
         }));
 

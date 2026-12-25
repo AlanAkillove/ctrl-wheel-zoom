@@ -1,0 +1,13 @@
+{
+  "name": "ctrl-wheel-zoom",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Obsidian plugin: zoom note content with Ctrl + mouse wheel.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/core.test.js test/repository.test.js"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0"
+  }
+}
