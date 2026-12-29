@@ -2,7 +2,14 @@
 
 A small personal Obsidian plugin for zooming note content with Ctrl + mouse wheel.
 
-[简体中文](README_zh.md)
+**English** · [简体中文](README_zh.md) · [Installation](#installation) · [Usage](#usage) · [Settings](#settings) · [Commands](#commands)
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/preview-dark.svg">
+    <img src="assets/preview-light.svg" alt="Ctrl Wheel Zoom in Obsidian — independent split-pane note zoom and status bar quick menu">
+  </picture>
+</p>
 
 ## About
 

@@ -2,7 +2,14 @@
 
 一个自用的 Obsidian 小插件：用 Ctrl + 鼠标滚轮缩放笔记内容。
 
-[English](README.md)
+[English](README.md) · **简体中文** · [安装](#安装) · [使用方法](#使用方法) · [设置](#设置) · [命令](#命令)
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/preview-dark.svg">
+    <img src="assets/preview-light.svg" alt="Ctrl Wheel Zoom 在 Obsidian 中的分栏独立缩放与状态栏快速菜单示意">
+  </picture>
+</p>
 
 ## 关于
 

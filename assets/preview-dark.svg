@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="440" viewBox="0 0 900 440" role="img" aria-label="Ctrl Wheel Zoom in Obsidian dark mode — split-pane note zoom and status bar quick menu">
+  <defs>
+    <clipPath id="obs-win-d"><rect width="900" height="440" rx="10"/></clipPath>
+    <filter id="pop-shadow-d" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#obs-win-d)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Noto Sans SC', sans-serif">
+    <!-- Obsidian Dark Window -->
+    <rect width="900" height="440" fill="#1e1e1e"/>
+
+    <!-- Top Title / Tab Bar -->
+    <rect width="900" height="38" fill="#262626"/>
+    <line x1="0" y1="38" x2="900" y2="38" stroke="#363636" stroke-width="1"/>
+    <circle cx="15" cy="19" r="4" fill="#4a4a4e"/>
+    <circle cx="28" cy="19" r="4" fill="#4a4a4e"/>
+    <circle cx="41" cy="19" r="4" fill="#4a4a4e"/>
+
+    <!-- Left Sidebar Ribbon -->
+    <rect x="0" y="38" width="44" height="372" fill="#242424"/>
+    <line x1="44" y1="38" x2="44" y2="410" stroke="#363636" stroke-width="1"/>
+    <g stroke="#7c7c86" stroke-width="1.5" fill="none" stroke-linecap="round">
+      <rect x="15" y="58" width="14" height="14" rx="2.5"/>
+      <line x1="15" y1="63" x2="29" y2="63"/>
+      <circle cx="22" cy="96" r="6"/>
+      <line x1="26.5" y1="100.5" x2="29.5" y2="103.5"/>
+      <path d="M16 126 h12 M16 131 h9 M16 136 h12"/>
+    </g>
+
+    <!-- Tab 1 -->
+    <path d="M58 38 V14 C58 10.5 60.5 8 64 8 H234 C237.5 8 240 10.5 240 14 V38 Z" fill="#1e1e1e" stroke="#363636" stroke-width="1"/>
+    <line x1="58" y1="38" x2="240" y2="38" stroke="#1e1e1e" stroke-width="2"/>
+    <text x="74" y="27" font-size="12" font-weight="500" fill="#a1a1aa">Whitney-Numbers.md</text>
+    <path d="M222 20 l6 6 M228 20 l-6 6" stroke="#71717a" stroke-width="1.3" stroke-linecap="round"/>
+
+    <!-- Tab 2 -->
+    <path d="M482 38 V14 C482 10.5 484.5 8 488 8 H676 C679.5 8 682 10.5 682 14 V38 Z" fill="#1e1e1e" stroke="#363636" stroke-width="1"/>
+    <line x1="482" y1="38" x2="682" y2="38" stroke="#1e1e1e" stroke-width="2"/>
+    <circle cx="496" cy="23" r="3" fill="#a882ff"/>
+    <text x="506" y="27" font-size="12" font-weight="600" fill="#ededef">Whitney-Numbers.md</text>
+    <path d="M664 20 l6 6 M670 20 l-6 6" stroke="#71717a" stroke-width="1.3" stroke-linecap="round"/>
+
+    <!-- Center Split Divider -->
+    <line x1="470" y1="38" x2="470" y2="410" stroke="#363636" stroke-width="1"/>
+
+    <!-- LEFT PANE: 100% -->
+    <g transform="translate(72, 62)">
+      <rect x="0" y="0" width="96" height="22" rx="11" fill="#2a2a2e" stroke="#3a3a40"/>
+      <text x="48" y="15" text-anchor="middle" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-weight="600" fill="#a1a1aa">Pane A · 100%</text>
+
+      <text x="0" y="58" font-size="20" font-weight="700" fill="#f4f4f5">Generalized Theta Graphs</text>
+      <text x="0" y="88" font-size="13.5" fill="#d4d4d8">Join two terminals by four internally disjoint</text>
+      <text x="0" y="109" font-size="13.5" fill="#d4d4d8">paths of lengths (a, b, c, 1). Write h_k for</text>
+      <text x="0" y="130" font-size="13.5" fill="#d4d4d8">the flats of corank k in its graphic matroid.</text>
+
+      <rect x="0" y="152" width="356" height="58" rx="6" fill="#252528" stroke="#38383d"/>
+      <text x="16" y="177" font-size="12.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#d4d4d8">h_2^2 &gt;= h_1 * h_3   (corank 2)</text>
+      <text x="16" y="198" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#a882ff">symmetric case: log-concave iff n &lt;= 25</text>
+
+      <text x="0" y="242" font-size="13.5" fill="#a1a1aa">• Independent pane zoom preserves this view</text>
+      <text x="0" y="264" font-size="13.5" fill="#a1a1aa">• Window chrome and sidebar stay at 100%</text>
+      <text x="0" y="286" font-size="13.5" fill="#a1a1aa">• Double-click note content to reset</text>
+    </g>
+
+    <!-- RIGHT PANE: 130% -->
+    <g transform="translate(498, 62)">
+      <rect x="0" y="0" width="112" height="22" rx="11" fill="#2d2442" stroke="#533d82"/>
+      <text x="56" y="15" text-anchor="middle" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-weight="600" fill="#c4b5fd">Pane B · 130%</text>
+
+      <rect x="242" y="-1" width="128" height="24" rx="6" fill="#2a2a2e" stroke="#3f3f46"/>
+      <text x="306" y="15" text-anchor="middle" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-weight="600" fill="#e4e4e7">Ctrl + Wheel ↑</text>
+
+      <text x="0" y="64" font-size="25" font-weight="700" fill="#f4f4f5">Generalized Theta Graphs</text>
+      <text x="0" y="102" font-size="17" fill="#e4e4e7">Join two terminals by four internally</text>
+      <text x="0" y="128" font-size="17" fill="#e4e4e7">disjoint paths of lengths (a, b, c, 1).</text>
+      <text x="0" y="154" font-size="17" fill="#e4e4e7">Write h_k for flats of corank k.</text>
+
+      <rect x="0" y="176" width="370" height="72" rx="7" fill="#262135" stroke="#48386e"/>
+      <text x="16" y="206" font-size="15.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-weight="600" fill="#f4f4f5">h_2^2 &gt;= h_1 * h_3</text>
+      <text x="16" y="232" font-size="14" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#c4b5fd">log-concave iff n &lt;= 25</text>
+
+      <text x="0" y="284" font-size="15.5" fill="#a1a1aa">• CSS or font-size mode</text>
+    </g>
+
+    <!-- Status Bar Quick Menu Popover -->
+    <g filter="url(#pop-shadow-d)" transform="translate(730, 242)">
+      <rect width="154" height="160" rx="8" fill="#26262a" stroke="#3f3f46" stroke-width="1"/>
+      <text x="14" y="24" font-size="11" font-weight="600" fill="#8e8e98">PRESET ZOOM</text>
+      <text x="14" y="48" font-size="12.5" fill="#e4e4e7">75%</text>
+      <text x="14" y="72" font-size="12.5" fill="#e4e4e7">100%  (Reset)</text>
+      <rect x="6" y="80" width="142" height="24" rx="5" fill="#32284a"/>
+      <text x="14" y="96" font-size="12.5" font-weight="600" fill="#c4b5fd">130%  (Active)</text>
+      <text x="14" y="120" font-size="12.5" fill="#e4e4e7">150%</text>
+      <line x1="10" y1="130" x2="144" y2="130" stroke="#3a3a40"/>
+      <text x="14" y="148" font-size="12" fill="#a1a1aa">Lock Zoom · Undo</text>
+    </g>
+
+    <!-- Bottom Status Bar -->
+    <rect x="0" y="410" width="900" height="30" fill="#262626"/>
+    <line x1="0" y1="410" x2="900" y2="410" stroke="#363636" stroke-width="1"/>
+    <text x="58" y="429" font-size="11.5" fill="#8e8e98">Editing view · 0 backlinks · 124 words</text>
+    <text x="694" y="429" font-size="11.5" fill="#8e8e98">Canvas / PDF untouched</text>
+    <rect x="826" y="414" width="58" height="22" rx="4" fill="#32284a" stroke="#533d82"/>
+    <text x="855" y="429" text-anchor="middle" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-weight="700" fill="#c4b5fd">130%</text>
+  </g>
+  <rect x="0.5" y="0.5" width="899" height="439" rx="9.5" fill="none" stroke="#363636"/>
+</svg>
